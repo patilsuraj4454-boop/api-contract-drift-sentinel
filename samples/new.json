@@ -1,0 +1,49 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Shop",
+    "version": "2"
+  },
+  "paths": {
+    "/orders": {
+      "get": {
+        "responses": {
+          "200": {}
+        }
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "item",
+                  "address"
+                ],
+                "properties": {
+                  "item": {
+                    "type": "string"
+                  },
+                  "qty": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {},
+          "400": {}
+        }
+      }
+    }
+  }
+}

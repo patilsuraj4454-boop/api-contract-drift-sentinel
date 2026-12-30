@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>contract-drift — API breaking-change sentinel</title>
+<style>
+  :root{
+    --bg:#070a08;
+    --bg-2:#0b100c;
+    --panel:#0e140f;
+    --panel-2:#111a12;
+    --panel-3:#162016;
+    --line:#223322;
+    --line-bright:#335133;
+    --ink:#d7e8d0;
+    --ink-dim:#93a98d;
+    --ink-faint:#5f7359;
+    --green:#4ade80;
+    --green-dim:#166534;
+    --red:#f87171;
+    --red-deep:#7f1d1d;
+    --amber:#fbbf24;
+    --cyan:#67e8f9;
+    --violet:#c4b5fd;
+    --blue:#93c5fd;
+    --mono:ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,"Liberation Mono",monospace;
+    --radius:10px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    background:
+      radial-gradient(900px 420px at 85% -80px, rgba(74,222,128,.10), transparent 60%),
+      radial-gradient(700px 380px at -120px 30%, rgba(248,113,113,.06), transparent 60%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,.014) 0 1px, transparent 1px 3px),
+      var(--bg);
+    color:var(--ink);
+    font-family:var(--mono);
+    font-size:14px;
+    line-height:1.55;
+    min-height:100vh;
+  }
+  ::selection{background:var(--green-dim);color:#ecfdf5}
+  button,input,select{font-family:var(--mono);font-size:13px}
+  button{cursor:pointer}
+  :focus-visible{outline:2px solid var(--green);outline-offset:2px}
+
+  .wrap{max-width:1440px;margin:0 auto;padding:22px 20px 40px}
+
+  /* ---------- terminal chrome ---------- */
+  .term{
+    border:1px solid var(--line-bright);
+    border-radius:14px;
+    background:linear-gradient(180deg,var(--panel-2),var(--panel));
+    box-shadow:0 24px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.04);
+    overflow:hidden;
+  }
+  .term-bar{
+    display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+    padding:10px 16px;
+    background:#0a0f0a;
+    border-bottom:1px solid var(--line);
+  }
+  .dots{display:flex;gap:7px}
+  .dots span{width:12px;height:12px;border-radius:50%;display:block}
+  .dots .r{background:#ef4444}.dots .y{background:#f59e0b}.dots .g{background:#22c55e}
+  .term-title{color:var(--ink-dim);font-size:12.5px;letter-spacing:.02em}
+  .term-title b{color:var(--ink);font-weight:600}
+  .term-bar .spacer{flex:1}
+  .pill{
+    display:inline-flex;align-items:center;gap:7px;
+    border:1px solid var(--line-bright);border-radius:999px;
+    padding:3px 11px;font-size:11.5px;color:var(--ink-dim);background:rgba(0,0,0,.35);
+    white-space:nowrap;
+  }
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+  .pill.fail{border-color:#7f1d1d;color:#fecaca}
+  .pill.fail .dot{background:var(--red);box-shadow:0 0 8px var(--red);animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  .term-body{padding:20px 22px 22px}
+  .cmd{color:var(--ink-dim);font-size:13px;word-break:break-all}
+  .cmd .prompt{color:var(--green);font-weight:700}
+  .cmd .flag{color:var(--cyan)}
+  .cmd .path{color:var(--amber)}
+  .cursor{
+    display:inline-block;width:8px;height:15px;margin-left:5px;vertical-align:-2px;
+    background:var(--green);animation:blink 1.05s steps(1) infinite;
+  }
+  @keyframes blink{50%{opacity:0}}
+
+  h1{
+    margin:14px 0 4px;font-size:clamp(24px,3.6vw,38px);line-height:1.15;
+    letter-spacing:-.01em;font-weight:700;color:#f0f7ec;
+  }
+  h1 .slash{color:var(--green)}
+  h1 .dim{color:var(--ink-faint);font-weight:400}
+  .lede{margin:0;max-width:860px;color:var(--ink-dim);font-size:13.5px}
+  .lede code{color:var(--amber)}
+  .verdict-line{
+    margin-top:16px;padding:11px 14px;border-radius:8px;font-size:13px;
+    border:1px solid #7f1d1d;background:rgba(127,29,29,.16);color:#fecaca;
+    display:flex;gap:10px;flex-wrap:wrap;align-items:center;
+  }
+  .verdict-line b{color:#fff;letter-spacing:.06em}
+  .verdict-line .exit{margin-left:auto;color:var(--amber);white-space:nowrap}
+
+  /* ---------- summary stats ---------- */
+  .stats{
+    display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:18px;
+  }
+  .stat{
+    border:1px solid var(--line);border-radius:var(--radius);
+    background:rgba(0,0,0,.32);padding:14px 16px 12px;position:relative;overflow:hidden;
+  }
+  .stat::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--line-bright)}
+  .stat.breaking::before{background:var(--red)}
+  .stat.ok::before{background:var(--green)}
+  .stat.warn::before{background:var(--amber)}
+  .stat .k{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint)}
+  .stat .v{font-size:34px;line-height:1.1;font-weight:700;color:#f0f7ec;margin-top:2px}
+  .stat.breaking .v{color:var(--red)}
+  .stat.ok .v{color:var(--green)}
+  .stat.warn .v{color:var(--amber)}
+  .stat .sub{font-size:11.5px;color:var(--ink-dim)}
+  .meter{height:6px;border-radius:99px;background:#1c2a1c;margin-top:9px;overflow:hidden}
+  .meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--amber),var(--red));transition:width .8s ease}
+
+  /* ---------- layout ---------- */
+  .grid{
+    display:grid;grid-template-columns:330px minmax(0,1fr) 370px;gap:14px;margin-top:14px;
+    align-items:start;
+  }
+  .col{display:flex;flex-direction:column;gap:14px;min-width:0}
+  .panel{
+    border:1px solid var(--line);border-radius:var(--radius);
+    background:linear-gradient(180deg,var(--panel-2),var(--panel));
+    overflow:hidden;
+  }
+  .panel-head{
+    display:flex;align-items:center;gap:9px;flex-wrap:wrap;
+    padding:11px 15px;border-bottom:1px solid var(--line);background:rgba(0,0,0,.28);
+  }
+  .panel-head h2{margin:0;font-size:12px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink);font-weight:700}
+  .panel-head .hash{color:var(--green);font-weight:700}
+  .panel-head .count{margin-left:auto;font-size:11.5px;color:var(--ink-faint)}
+  .panel-body{padding:14px 15px}
+
+  /* ---------- endpoint list ---------- */
+  .endpoint{
+    width:100%;display:flex;align-items:center;gap:10px;text-align:left;
+    padding:9px 10px;margin:0 0 6px;border-radius:8px;
+    border:1px solid transparent;background:transparent;color:var(--ink);
+    transition:background .15s,border-color .15s;
+  }
+  .endpoint:hover{background:rgba(74,222,128,.05);border-color:var(--line)}
+  .endpoint.active{background:rgba(74,222,128,.09);border-color:var(--line-bright)}
+  .endpoint .ep-path{font-size:13px;word-break:break-all}
+  .endpoint.removed .ep-path{color:var(--red);text-decoration:line-through;text-decoration-thickness:1px}
+  .endpoint .ep-meta{margin-left:auto;text-align:right;flex:none}
+  .endpoint .ep-status{display:block;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint)}
+  .endpoint .ep-status.changed{color:var(--amber)}
+  .endpoint .ep-status.removed{color:var(--red)}
+  .endpoint .ep-changes{display:block;font-size:11px;color:var(--ink-dim)}
+  .badge{
+    flex:none;display:inline-block;min-width:58px;text-align:center;
+    padding:2.5px 7px;border-radius:5px;font-size:10.5px;font-weight:700;letter-spacing:.07em;
+    border:1px solid;
+  }
+  .badge.GET{color:var(--cyan);border-color:rgba(103,232,249,.45);background:rgba(103,232,249,.08)}
+  .badge.POST{color:var(--green);border-color:rgba(74,222,128,.45);background:rgba(74,222,128,.08)}
+  .badge.PUT{color:var(--amber);border-color:rgba(251,191,36,.45);background:rgba(251,191,36,.08)}
+  .badge.PATCH{color:var(--violet);border-color:rgba(196,181,253,.45);background:rgba(196,181,253,.08)}
+  .badge.DELETE{color:var(--red);border-color:rgba(248,113,113,.5);background:rgba(248,113,113,.08)}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 15px;border-top:1px solid var(--line);font-size:11px;color:var(--ink-faint)}
+  .legend span::before{content:"●";margin-right:5px;font-size:9px;vertical-align:1px}
+  .legend .l-changed::before{color:var(--amber)}
+  .legend .l-removed::before{color:var(--red)}
+  .legend .l-same::before{color:var(--green)}
+
+  /* ---------- controls ---------- */
+  .controls{display:flex;flex-direction:column;gap:10px}
+  .search-row{display:flex;gap:8px;flex-wrap:wrap}
+  .search{
+    flex:1 1 200px;display:flex;align-items:center;gap:8px;
+    border:1px solid var(--line-bright);border-radius:8px;background:#050805;padding:0 11px;
+  }
+  .search .prompt{color:var(--green);font-weight:700}
+  .search input{
+    flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--ink);
+    padding:10px 0;font-size:13px;
+  }
+  .search input::placeholder{color:var(--ink-faint)}
+  select{
+    background:#050805;color:var(--ink);border:1px solid var(--line-bright);
+    border-radius:8px;padding:9px 10px;
+  }
+  .seg{display:flex;border:1px solid var(--line-bright);border-radius:8px;overflow:hidden;flex-wrap:wrap}
+  .seg button{
+    flex:1;padding:9px 8px;background:#050805;color:var(--ink-dim);border:0;
+    border-right:1px solid var(--line);font-size:12.5px;white-space:nowrap;
+  }
+  .seg button:last-child{border-right:0}
+  .seg button:hover{color:var(--ink)}
+  .seg button.on{background:var(--panel-3);color:#fff;font-weight:700}
+  .seg button.on[data-filter="breaking"]{background:rgba(127,29,29,.55);color:#fecaca}
+  .seg button.on[data-filter="non_breaking"]{background:rgba(22,101,52,.55);color:#bbf7d0}
+  .seg .n{opacity:.75;font-weight:400}
+  .btn{
+    border:1px solid var(--line-bright);background:var(--panel-3);color:var(--ink);
+    border-radius:8px;padding:9px 13px;font-size:12.5px;
+  }
+  .btn:hover{border-color:var(--green);color:#fff}
+  .btn.ghost{background:transparent}
+  .btn-row{display:flex;gap:8px;flex-wrap:wrap}
+  .filter-note{font-size:11.5px;color:var(--ink-faint);min-height:17px}
+  .filter-note b{color:var(--amber);font-weight:600}
+
+  /* ---------- change cards ---------- */
+  .change{
+    width:100%;display:block;text-align:left;margin:0 0 9px;padding:12px 13px;
+    border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.30);color:var(--ink);
+    border-left:3px solid var(--line-bright);
+    transition:border-color .15s,background .15s,transform .15s;
+  }
+  .change:hover{border-color:var(--line-bright);transform:translateX(2px)}
+  .change.breaking{border-left-color:var(--red)}
+  .change.non_breaking{border-left-color:var(--green)}
+  .change.selected{background:var(--panel-3);border-color:var(--line-bright)}
+  .change.breaking.selected{box-shadow:inset 0 0 0 1px rgba(248,113,113,.35)}
+  .change.non_breaking.selected{box-shadow:inset 0 0 0 1px rgba(74,222,128,.35)}
+  .change-top{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .change .ep{font-size:13.5px;font-weight:700;color:#f0f7ec;word-break:break-all}
+  .sev{
+    margin-left:auto;flex:none;font-size:10px;font-weight:700;letter-spacing:.1em;
+    padding:2.5px 8px;border-radius:99px;border:1px solid;
+  }
+  .sev.breaking{color:#fecaca;border-color:#991b1b;background:rgba(127,29,29,.45)}
+  .sev.non_breaking{color:#bbf7d0;border-color:#166534;background:rgba(22,101,52,.45)}
+  .change .type{margin-top:6px;font-size:12px;color:var(--cyan)}
+  .change .type .detail{color:var(--amber)}
+  .change .msg{margin-top:3px;font-size:12.5px;color:var(--ink-dim)}
+  .empty{
+    border:1px dashed var(--line-bright);border-radius:9px;padding:26px 16px;
+    text-align:center;color:var(--ink-faint);font-size:13px;
+  }
+  .empty .big{display:block;font-size:22px;color:var(--ink-dim);margin-bottom:6px}
+
+  /* ---------- chart ---------- */
+  canvas#severityChart{width:100%;height:118px;display:block}
+  .chart-caption{font-size:11px;color:var(--ink-faint);margin-top:6px}
+  .type-bars{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+  .type-bars h3{margin:0 0 9px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim)}
+  .tbar{display:grid;grid-template-columns:minmax(0,1fr) 92px 22px;gap:9px;align-items:center;margin-bottom:7px;font-size:11.5px}
+  .tbar .name{color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tbar .track{height:9px;border-radius:99px;background:#1a261a;overflow:hidden}
+  .tbar .fill{display:block;height:100%;width:0;border-radius:99px;transition:width .7s ease}
+  .tbar .fill.breaking{background:var(--red)}
+  .tbar .fill.non_breaking{background:var(--green)}
+  .tbar .num{text-align:right;color:var(--ink)}
+
+  /* ---------- detail panel ---------- */
+  .detail-panel{position:sticky;top:16px}
+  .detail-empty{color:var(--ink-faint);font-size:13px;padding:8px 2px}
+  .d-sev{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .d-ep{font-size:17px;font-weight:700;color:#fff;margin:10px 0 2px;word-break:break-all}
+  .d-type{color:var(--cyan);font-size:12.5px;word-break:break-all}
+  .d-msg{color:var(--ink);margin:12px 0 0;font-size:13.5px}
+  .d-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px}
+  .d-cell{border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.3);padding:9px 11px;min-width:0}
+  .d-cell .k{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint)}
+  .d-cell .v{font-size:12.5px;color:var(--ink);margin-top:2px;word-break:break-word}
+  .diff{margin-top:14px;border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:12.5px}
+  .diff-head{padding:7px 11px;background:rgba(0,0,0,.4);color:var(--ink-faint);font-size:11px;letter-spacing:.08em}
+  .diff .row{padding:8px 11px;white-space:pre-wrap;word-break:break-word}
+  .diff .minus{background:rgba(127,29,29,.20);color:#fecaca}
+  .diff .plus{background:rgba(22,101,52,.22);color:#bbf7d0}
+  .diff .sign{font-weight:700;margin-right:8px}
+  .d-block{margin-top:14px}
+  .d-block h3{margin:0 0 5px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim)}
+  .d-block p{margin:0;font-size:13px;color:var(--ink-dim)}
+  .d-block.action p{color:var(--ink)}
+  .d-block.action{border-left:3px solid var(--amber);padding-left:11px}
+
+  /* ---------- log / footer ---------- */
+  .log{
+    margin-top:14px;border:1px solid var(--line);border-radius:var(--radius);
+    background:#050805;padding:13px 16px;font-size:12.5px;color:var(--ink-dim);
+    max-height:190px;overflow:auto;
+  }
+  .log .line{white-space:pre-wrap;word-break:break-word}
+  .log .p{color:var(--green);font-weight:700}
+  .log .err{color:var(--red)}
+  .log .ok{color:var(--green)}
+  .log .warn{color:var(--amber)}
+  footer{
+    margin-top:16px;display:flex;gap:8px 22px;flex-wrap:wrap;
+    color:var(--ink-faint);font-size:11.5px;
+  }
+  footer code{color:var(--ink-dim)}
+
+  @media (max-width:1180px){
+    .grid{grid-template-columns:300px minmax(0,1fr)}
+    .col-detail{grid-column:1/-1}
+    .detail-panel{position:static}
+    .stats{grid-template-columns:repeat(3,1fr)}
+  }
+  @media (max-width:760px){
+    .wrap{padding:12px 10px 28px}
+    .term-body{padding:16px 14px}
+    .grid{grid-template-columns:minmax(0,1fr)}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .stat .v{font-size:27px}
+    .d-grid{grid-template-columns:1fr}
+    .verdict-line .exit{margin-left:0}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="term">
+    <div class="term-bar">
+      <span class="dots" aria-hidden="true"><span class="r"></span><span class="y"></span><span class="g"></span></span>
+      <span class="term-title"><b>contract-drift</b> — zsh · ~/07-api-contract-drift</span>
+      <span class="spacer"></span>
+      <span class="pill"><span class="dot"></span>offline · single file</span>
+      <span class="pill fail"><span class="dot"></span>CI gate: FAIL</span>
+    </div>
+
+    <div class="term-body">
+      <div class="cmd"><span class="prompt">$</span> python3 main.py <span class="path">samples/old.json</span> <span class="path">samples/new.json</span> <span class="flag">--format</span> text<span class="cursor" aria-hidden="true"></span></div>
+
+      <h1>api<span class="slash">/</span>contract-drift <span class="dim">— breaking-change sentinel</span></h1>
+      <p class="lede">
+        Semantic diff of two OpenAPI 3.x contracts: <code>Shop v1</code> &rarr; <code>Shop v2</code>.
+        What clients <em>send</em> may only get more permissive; what they <em>receive</em> may only
+        get more predictable. Anything else is flagged before it ships.
+      </p>
+
+      <div class="verdict-line" role="status">
+        <b>VERDICT: FAIL</b>
+        <span>Breaking changes detected — existing clients may break. Update the baseline and bump the API version if this break is deliberate.</span>
+        <span class="exit">exit code 1</span>
+      </div>
+
+      <section class="stats" aria-label="Summary statistics">
+        <div class="stat breaking">
+          <div class="k">Breaking</div>
+          <div class="v" id="statBreaking">–</div>
+          <div class="sub">will break clients</div>
+        </div>
+        <div class="stat ok">
+          <div class="k">Non-breaking</div>
+          <div class="v" id="statNonBreaking">–</div>
+          <div class="sub">safe to ship</div>
+        </div>
+        <div class="stat">
+          <div class="k">Total changes</div>
+          <div class="v" id="statTotal">–</div>
+          <div class="sub">across the contract</div>
+        </div>
+        <div class="stat warn">
+          <div class="k">Breaking share</div>
+          <div class="v" id="statShare">–</div>
+          <div class="meter" aria-hidden="true"><i id="shareMeter"></i></div>
+          <div class="sub" id="statShareSub">of all changes</div>
+        </div>
+        <div class="stat">
+          <div class="k">Endpoints tracked</div>
+          <div class="v" id="statEndpoints">–</div>
+          <div class="sub" id="statEndpointsSub">in the inventory</div>
+        </div>
+      </section>
+
+      <div class="grid">
+        <!-- endpoints -->
+        <div class="col">
+          <section class="panel" aria-label="Endpoints">
+            <div class="panel-head">
+              <span class="hash">#</span><h2>Endpoints</h2>
+              <span class="count" id="endpointCount"></span>
+            </div>
+            <div class="panel-body" id="endpointList" style="padding-bottom:8px"></div>
+            <div class="legend">
+              <span class="l-changed">changed</span>
+              <span class="l-removed">removed</span>
+              <span class="l-same">unchanged</span>
+            </div>
+          </section>
+
+          <section class="panel" aria-label="Severity chart">
+            <div class="panel-head">
+              <span class="hash">#</span><h2>Severity</h2>
+              <span class="count">summary.by_type</span>
+            </div>
+            <div class="panel-body">
+              <canvas id="severityChart" role="img"
+                aria-label="Bar chart: 3 breaking changes and 2 non-breaking changes"></canvas>
+              <div class="chart-caption" id="chartCaption"></div>
+              <div class="type-bars">
+                <h3>Changes by type</h3>
+                <div id="typeBars"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- changes -->
+        <div class="col">
+          <section class="panel" aria-label="Changes">
+            <div class="panel-head">
+              <span class="hash">#</span><h2>Changes</h2>
+              <span class="count" id="changeCount"></span>
+            </div>
+            <div class="panel-body">
+              <div class="controls">
+                <div class="seg" role="group" aria-label="Filter by severity">
+                  <button type="button" data-filter="all" class="on">all <span class="n" id="nAll"></span></button>
+                  <button type="button" data-filter="breaking">breaking <span class="n" id="nBreaking"></span></button>
+                  <button type="button" data-filter="non_breaking">non-breaking <span class="n" id="nNonBreaking"></span></button>
+                </div>
+                <div class="search-row">
+                  <label class="search">
+                    <span class="prompt" aria-hidden="true">&gt;</span>
+                    <input id="search" type="search" autocomplete="off" spellcheck="false"
+                      placeholder="grep endpoint, type, field…  ( / )"
+                      aria-label="Search changes">
+                  </label>
+                  <select id="methodFilter" aria-label="Filter by HTTP method">
+                    <option value="all">method: all</option>
+                    <option value="GET">GET</option>
+                    <option value="POST">POST</option>
+                    <option value="PUT">PUT</option>
+                    <option value="PATCH">PATCH</option>
+                    <option value="DELETE">DELETE</option>
+                  </select>
+                  <select id="sortBy" aria-label="Sort changes">
+                    <option value="severity">sort: severity</option>
+                    <option value="endpoint">sort: endpoint</option>
+                    <option value="type">sort: type</option>
+                  </select>
+                </div>
+                <div class="filter-note" id="filterNote" aria-live="polite"></div>
+              </div>
+              <div id="changeList" style="margin-top:12px"></div>
+              <div class="btn-row" style="margin-top:6px">
+                <button type="button" class="btn" id="rerunBtn">$ re-run diff</button>
+                <button type="button" class="btn ghost" id="copyBtn">copy JSON report</button>
+                <button type="button" class="btn ghost" id="clearBtn">clear filters</button>
+              </div>
+            </div>
+          </section>
+
+          <div class="log" id="log" aria-label="Run log" aria-live="polite"></div>
+        </div>
+
+        <!-- detail -->
+        <div class="col col-detail">
+          <section class="panel detail-panel" aria-label="Change detail">
+            <div class="panel-head">
+              <span class="hash">#</span><h2>Change detail</h2>
+              <span class="count" id="detailId"></span>
+            </div>
+            <div class="panel-body" id="detailPanel"></div>
+          </section>
+        </div>
+      </div>
+
+      <footer>
+        <span>change set: <code>samples/old.json</code> &rarr; <code>samples/new.json</code> (3 breaking / 2 non-breaking)</span>
+        <span>extra endpoints shown as unchanged inventory for browsing</span>
+        <span>exit codes: <code>0</code> clean · <code>1</code> breaking · <code>2</code> input error</span>
+        <span>keys: <code>/</code> search · <code>esc</code> clear</span>
+      </footer>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* ------------------------------------------------------------------ */
+/* Sample data — the change set matches samples/old.json -> new.json  */
+/* exactly (3 breaking, 2 non-breaking). The wider endpoint inventory */
+/* is shown as unchanged so the list can be browsed and filtered.     */
+/* ------------------------------------------------------------------ */
+
+var ENDPOINTS = [
+  { method: "GET",    path: "/orders",              status: "unchanged", note: "List orders" },
+  { method: "POST",   path: "/orders",              status: "changed",   note: "Create order" },
+  { method: "GET",    path: "/orders/{orderId}",    status: "unchanged", note: "Fetch one order" },
+  { method: "PUT",    path: "/orders/{orderId}",    status: "unchanged", note: "Replace order" },
+  { method: "DELETE", path: "/orders/{orderId}",    status: "unchanged", note: "Cancel order" },
+  { method: "GET",    path: "/products",            status: "unchanged", note: "List products" },
+  { method: "POST",   path: "/products",            status: "unchanged", note: "Create product" },
+  { method: "GET",    path: "/products/{productId}", status: "unchanged", note: "Fetch one product" },
+  { method: "PATCH",  path: "/products/{productId}", status: "unchanged", note: "Patch product" },
+  { method: "GET",    path: "/users/{userId}",      status: "unchanged", note: "Fetch user profile" },
+  { method: "GET",    path: "/health",              status: "unchanged", note: "Liveness probe" },
+  { method: "GET",    path: "/legacy",              status: "removed",   note: "Legacy endpoint, deleted in v2" }
+];
+
+var CHANGES = [
+  {
+    id: "chg-001",
+    severity: "breaking",
+    type: "endpoint_removed",
+    method: "GET",
+    path: "/legacy",
+    endpoint: "GET /legacy",
+    detail: "",
+    message: "Clients calling this endpoint will now fail.",
+    location: "paths./legacy.get",
+    before: "GET /legacy  ->  200",
+    after: "(endpoint deleted)",
+    impact: "Every client still calling GET /legacy gets a 404. There is no fallback route in the new contract, so this fails at runtime, not at build time.",
+    action: "Keep the route (deprecated) for one release cycle, or confirm no client traffic remains, then remove it with a major version bump."
+  },
+  {
+    id: "chg-002",
+    severity: "breaking",
+    type: "required_field_added",
+    method: "POST",
+    path: "/orders",
+    endpoint: "POST /orders",
+    detail: "address",
+    message: "Field 'address' must now be sent.",
+    location: "requestBody.address",
+    before: "required: [item]",
+    after: "required: [item, address]",
+    impact: "Existing clients do not send 'address', so their order requests are now rejected as invalid. What clients send may only get more permissive — this does the opposite.",
+    action: "Make 'address' optional with a server-side default, or ship it behind a new API version and give clients a migration window."
+  },
+  {
+    id: "chg-003",
+    severity: "breaking",
+    type: "field_type_changed",
+    method: "POST",
+    path: "/orders",
+    endpoint: "POST /orders",
+    detail: "qty: integer->string",
+    message: "'qty' changed type from integer to string.",
+    location: "requestBody.qty",
+    before: "\"qty\": { \"type\": \"integer\" }",
+    after: "\"qty\": { \"type\": \"string\" }",
+    impact: "Clients send qty as a JSON number (\"qty\": 2). The new schema expects a string (\"qty\": \"2\"), so previously valid payloads fail validation. Only widenings such as integer -> number are safe; this is not one.",
+    action: "Accept both integer and string during a transition period, or revert to integer and add a separate field if a textual quantity is really needed."
+  },
+  {
+    id: "chg-004",
+    severity: "non_breaking",
+    type: "optional_field_added",
+    method: "POST",
+    path: "/orders",
+    endpoint: "POST /orders",
+    detail: "note",
+    message: "Field 'note' was added.",
+    location: "requestBody.note",
+    before: "(no 'note' field)",
+    after: "\"note\": { \"type\": \"string\" }  // optional",
+    impact: "None for existing clients: the field is optional, so payloads that omit it stay valid. New clients may start sending it.",
+    action: "No action needed. Document the field so clients know it exists."
+  },
+  {
+    id: "chg-005",
+    severity: "non_breaking",
+    type: "response_added",
+    method: "POST",
+    path: "/orders",
+    endpoint: "POST /orders",
+    detail: "400",
+    message: "Status 400 may now be returned.",
+    location: "responses.400",
+    before: "responses: [201]",
+    after: "responses: [201, 400]",
+    impact: "The success path is unchanged. Clients with exhaustive status handling may see a code they did not expect on invalid input, which is why it is still reported.",
+    action: "No action needed. Optionally document what triggers the 400 so clients can surface a useful error."
+  }
+];
+
+/* ---------------- state ---------------- */
+
+var state = {
+  severity: "all",
+  query: "",
+  method: "all",
+  sort: "severity",
+  endpoint: null,          // "POST /orders" or null
+  selectedId: CHANGES[0].id
+};
+
+/* ---------------- helpers ---------------- */
+
+function $(id) { return document.getElementById(id); }
+
+function esc(text) {
+  return String(text == null ? "" : text)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function endpointKey(ep) { return ep.method + " " + ep.path; }
+
+function changesForEndpoint(key) {
+  return CHANGES.filter(function (c) { return c.endpoint === key; });
+}
+
+function counts() {
+  var breaking = CHANGES.filter(function (c) { return c.severity === "breaking"; }).length;
+  return { breaking: breaking, nonBreaking: CHANGES.length - breaking, total: CHANGES.length };
+}
+
+function visibleChanges() {
+  var q = state.query.trim().toLowerCase();
+  var list = CHANGES.filter(function (c) {
+    if (state.severity !== "all" && c.severity !== state.severity) return false;
+    if (state.method !== "all" && c.method !== state.method) return false;
+    if (state.endpoint && c.endpoint !== state.endpoint) return false;
+    if (q) {
+      var hay = [c.endpoint, c.type, c.detail, c.message, c.severity, c.location]
+        .join(" ").toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    return true;
+  });
+  list.sort(function (a, b) {
+    if (state.sort === "endpoint") {
+      return a.endpoint.localeCompare(b.endpoint) || a.type.localeCompare(b.type);
+    }
+    if (state.sort === "type") return a.type.localeCompare(b.type);
+    var rank = { breaking: 0, non_breaking: 1 };
+    return (rank[a.severity] - rank[b.severity]) || a.id.localeCompare(b.id);
+  });
+  return list;
+}
+
+/* ---------------- summary + chart ---------------- */
+
+function renderStats() {
+  var c = counts();
+  var share = c.total ? Math.round((c.breaking / c.total) * 100) : 0;
+  var changed = ENDPOINTS.filter(function (e) { return e.status !== "unchanged"; }).length;
+
+  $("statBreaking").textContent = c.breaking;
+  $("statNonBreaking").textContent = c.nonBreaking;
+  $("statTotal").textContent = c.total;
+  $("statShare").textContent = share + "%";
+  $("statShareSub").textContent = c.breaking + " of " + c.total + " changes";
+  $("statEndpoints").textContent = ENDPOINTS.length;
+  $("statEndpointsSub").textContent = changed + " changed or removed";
+  $("nAll").textContent = "(" + c.total + ")";
+  $("nBreaking").textContent = "(" + c.breaking + ")";
+  $("nNonBreaking").textContent = "(" + c.nonBreaking + ")";
+  $("endpointCount").textContent = ENDPOINTS.length + " routes";
+  $("chartCaption").textContent =
+    "breaking " + c.breaking + " · non-breaking " + c.nonBreaking +
+    " · total " + c.total + " — verdict FAIL, exit code 1";
+
+  requestAnimationFrame(function () {
+    $("shareMeter").style.width = share + "%";
+  });
+}
+
+function drawSeverityChart() {
+  var canvas = $("severityChart");
+  var c = counts();
+  var rows = [
+    { label: "breaking",     value: c.breaking,    color: "#f87171", track: "rgba(248,113,113,.14)" },
+    { label: "non-breaking", value: c.nonBreaking, color: "#4ade80", track: "rgba(74,222,128,.14)" }
+  ];
+  var dpr = window.devicePixelRatio || 1;
+  var cssW = canvas.clientWidth || 300;
+  var cssH = 118;
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+
+  var ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+  ctx.font = "12px ui-monospace, Menlo, Consolas, monospace";
+
+  var labelW = 104, valueW = 30;
+  var barX = labelW, barW = Math.max(40, cssW - labelW - valueW);
+  var barH = 26, gap = 20, top = 12;
+  var max = Math.max(c.breaking, c.nonBreaking, 1);
+
+  rows.forEach(function (row, i) {
+    var y = top + i * (barH + gap);
+    ctx.fillStyle = "#93a98d";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(row.label, 0, y + barH / 2);
+
+    ctx.fillStyle = row.track;
+    roundRect(ctx, barX, y, barW, barH, 5);
+    ctx.fill();
+
+    var w = Math.max(6, (row.value / max) * barW);
+    ctx.fillStyle = row.color;
+    roundRect(ctx, barX, y, w, barH, 5);
+    ctx.fill();
+
+    ctx.fillStyle = "#f0f7ec";
+    ctx.font = "bold 15px ui-monospace, Menlo, Consolas, monospace";
+    ctx.fillText(String(row.value), barX + barW + 10, y + barH / 2);
+    ctx.font = "12px ui-monospace, Menlo, Consolas, monospace";
+  });
+
+  /* axis ticks */
+  var axisY = top + rows.length * (barH + gap) - gap + 12;
+  ctx.strokeStyle = "#223322";
+  ctx.beginPath();
+  ctx.moveTo(barX, axisY);
+  ctx.lineTo(barX + barW, axisY);
+  ctx.stroke();
+  ctx.fillStyle = "#5f7359";
+  ctx.textAlign = "center";
+  for (var t = 0; t <= max; t++) {
+    var x = barX + (t / max) * barW;
+    ctx.beginPath();
+    ctx.moveTo(x, axisY);
+    ctx.lineTo(x, axisY + 4);
+    ctx.stroke();
+    ctx.fillText(String(t), x, axisY + 13);
+  }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  var rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function renderTypeBars() {
+  var byType = {};
+  CHANGES.forEach(function (c) {
+    if (!byType[c.type]) byType[c.type] = { count: 0, severity: c.severity };
+    byType[c.type].count += 1;
+  });
+  var types = Object.keys(byType).sort();
+  var max = Math.max.apply(null, types.map(function (t) { return byType[t].count; }).concat([1]));
+
+  $("typeBars").innerHTML = types.map(function (t) {
+    var info = byType[t];
+    var pct = Math.round((info.count / max) * 100);
+    return '<div class="tbar" title="' + esc(t) + ": " + info.count + '">' +
+      '<span class="name">' + esc(t) + "</span>" +
+      '<span class="track"><span class="fill ' + info.severity +
+        '" data-w="' + pct + '"></span></span>' +
+      '<span class="num">' + info.count + "</span></div>";
+  }).join("");
+
+  requestAnimationFrame(function () {
+    Array.prototype.forEach.call(
+      document.querySelectorAll("#typeBars .fill"),
+      function (el) { el.style.width = el.getAttribute("data-w") + "%"; }
+    );
+  });
+}
+
+/* ---------------- endpoints ---------------- */
+
+function renderEndpoints() {
+  $("endpointList").innerHTML = ENDPOINTS.map(function (ep) {
+    var key = endpointKey(ep);
+    var n = changesForEndpoint(key).length;
+    var active = state.endpoint === key ? " active" : "";
+    return '<button type="button" class="endpoint ' + ep.status + active + '"' +
+      ' data-endpoint="' + esc(key) + '"' +
+      ' title="' + esc(ep.note) + " — click to filter changes" + '"' +
+      ' aria-pressed="' + (state.endpoint === key) + '">' +
+      '<span class="badge ' + ep.method + '">' + ep.method + "</span>" +
+      '<span class="ep-path">' + esc(ep.path) + "</span>" +
+      '<span class="ep-meta">' +
+        '<span class="ep-status ' + ep.status + '">' + ep.status + "</span>" +
+        '<span class="ep-changes">' + (n ? n + (n === 1 ? " change" : " changes") : "no changes") + "</span>" +
+      "</span></button>";
+  }).join("");
+
+  Array.prototype.forEach.call(
+    document.querySelectorAll("#endpointList .endpoint"),
+    function (btn) {
+      btn.addEventListener("click", function () {
+        var key = btn.getAttribute("data-endpoint");
+        state.endpoint = state.endpoint === key ? null : key;
+        log(state.endpoint
+          ? "filter endpoint = " + state.endpoint
+          : "endpoint filter cleared");
+        renderAll();
+      });
+    }
+  );
+}
+
+/* ---------------- changes + detail ---------------- */
+
+function renderChanges() {
+  var list = visibleChanges();
+  var c = counts();
+  $("changeCount").textContent = "showing " + list.length + " of " + c.total;
+
+  var notes = [];
+  if (state.severity !== "all") {
+    notes.push("severity = <b>" + esc(state.severity.replace("_", "-")) + "</b>");
+  }
+  if (state.endpoint) notes.push("endpoint = <b>" + esc(state.endpoint) + "</b>");
+  if (state.method !== "all") notes.push("method = <b>" + esc(state.method) + "</b>");
+  if (state.query.trim()) notes.push("grep = <b>" + esc(state.query.trim()) + "</b>");
+  $("filterNote").innerHTML = notes.length
+    ? "$ filter " + notes.join(" · ")
+    : "$ filter none — full report";
+
+  if (!list.length) {
+    $("changeList").innerHTML =
+      '<div class="empty"><span class="big">∅</span>' +
+      "no changes match this filter<br>" +
+      '<span style="font-size:12px">try clearing the search or picking another endpoint</span></div>';
+    return;
+  }
+
+  $("changeList").innerHTML = list.map(function (chg) {
+    var selected = chg.id === state.selectedId ? " selected" : "";
+    var detail = chg.detail
+      ? ' <span class="detail">— ' + esc(chg.detail) + "</span>" : "";
+    return '<button type="button" class="change ' + chg.severity + selected + '"' +
+      ' data-id="' + chg.id + '" aria-pressed="' + (chg.id === state.selectedId) + '">' +
+      '<span class="change-top">' +
+        '<span class="badge ' + chg.method + '">' + chg.method + "</span>" +
+        '<span class="ep">' + esc(chg.path) + "</span>" +
+        '<span class="sev ' + chg.severity + '">' +
+          (chg.severity === "breaking" ? "BREAKING" : "NON-BREAKING") + "</span>" +
+      "</span>" +
+      '<span class="type" style="display:block">[' + esc(chg.type) + "]" + detail + "</span>" +
+      '<span class="msg" style="display:block">' + esc(chg.message) + "</span>" +
+      "</button>";
+  }).join("");
+
+  Array.prototype.forEach.call(
+    document.querySelectorAll("#changeList .change"),
+    function (btn) {
+      btn.addEventListener("click", function () {
+        state.selectedId = btn.getAttribute("data-id");
+        renderChanges();
+        renderDetail();
+      });
+    }
+  );
+}
+
+function renderDetail() {
+  var chg = null;
+  CHANGES.forEach(function (c) { if (c.id === state.selectedId) chg = c; });
+  if (!chg) {
+    $("detailId").textContent = "";
+    $("detailPanel").innerHTML =
+      '<p class="detail-empty">Select a change to inspect it.</p>';
+    return;
+  }
+  $("detailId").textContent = chg.id;
+
+  $("detailPanel").innerHTML =
+    '<div class="d-sev">' +
+      '<span class="badge ' + chg.method + '">' + chg.method + "</span>" +
+      '<span class="sev ' + chg.severity + '" style="margin-left:0">' +
+        (chg.severity === "breaking" ? "BREAKING" : "NON-BREAKING") + "</span>" +
+    "</div>" +
+    '<div class="d-ep">' + esc(chg.endpoint) + "</div>" +
+    '<div class="d-type">[' + esc(chg.type) + "]" +
+      (chg.detail ? " — " + esc(chg.detail) : "") + "</div>" +
+    '<p class="d-msg">' + esc(chg.message) + "</p>" +
+
+    '<div class="d-grid">' +
+      '<div class="d-cell"><div class="k">severity</div><div class="v">' +
+        esc(chg.severity.replace("_", "-")) + "</div></div>" +
+      '<div class="d-cell"><div class="k">location</div><div class="v">' +
+        esc(chg.location) + "</div></div>" +
+      '<div class="d-cell"><div class="k">endpoint</div><div class="v">' +
+        esc(chg.endpoint) + "</div></div>" +
+      '<div class="d-cell"><div class="k">detail</div><div class="v">' +
+        esc(chg.detail || "—") + "</div></div>" +
+    "</div>" +
+
+    '<div class="diff">' +
+      '<div class="diff-head">samples/old.json &rarr; samples/new.json</div>' +
+      '<div class="row minus"><span class="sign">-</span>' + esc(chg.before) + "</div>" +
+      '<div class="row plus"><span class="sign">+</span>' + esc(chg.after) + "</div>" +
+    "</div>" +
+
+    '<div class="d-block"><h3>Client impact</h3><p>' + esc(chg.impact) + "</p></div>" +
+    '<div class="d-block action"><h3>Recommended action</h3><p>' +
+      esc(chg.action) + "</p></div>";
+}
+
+/* ---------------- log ---------------- */
+
+function log(text, cls) {
+  var box = $("log");
+  var line = document.createElement("div");
+  line.className = "line";
+  line.innerHTML = '<span class="p">$</span> <span class="' + (cls || "") + '">' +
+    esc(text) + "</span>";
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+function runLog() {
+  var c = counts();
+  $("log").innerHTML = "";
+  log("python3 main.py samples/old.json samples/new.json --format text");
+  log("loading contracts: Shop v1 -> Shop v2 (" + ENDPOINTS.length + " endpoints tracked)");
+  log("resolving local $refs, walking request/response schemas…");
+  log("summary: " + c.breaking + " breaking, " + c.nonBreaking +
+      " non-breaking (" + c.total + " total)", "warn");
+  CHANGES.forEach(function (chg) {
+    log((chg.severity === "breaking" ? "BREAKING    " : "non-breaking") +
+        " [" + chg.type + "] " + chg.endpoint +
+        (chg.detail ? " — " + chg.detail : ""),
+        chg.severity === "breaking" ? "err" : "ok");
+  });
+  log("verdict: FAIL — breaking changes detected (exit code 1)", "err");
+}
+
+/* ---------------- actions ---------------- */
+
+function clearFilters() {
+  state.severity = "all";
+  state.query = "";
+  state.method = "all";
+  state.endpoint = null;
+  $("search").value = "";
+  $("methodFilter").value = "all";
+  syncSeverityButtons();
+  renderAll();
+}
+
+function syncSeverityButtons() {
+  Array.prototype.forEach.call(
+    document.querySelectorAll(".seg button"),
+    function (btn) {
+      btn.classList.toggle("on", btn.getAttribute("data-filter") === state.severity);
+    }
+  );
+}
+
+function reportJson() {
+  var c = counts();
+  var byType = {};
+  CHANGES.forEach(function (chg) { byType[chg.type] = (byType[chg.type] || 0) + 1; });
+  function shape(chg) {
+    var out = { severity: chg.severity, type: chg.type, endpoint: chg.endpoint };
+    if (chg.detail) out.detail = chg.detail;
+    if (chg.message) out.message = chg.message;
+    return out;
+  }
+  return JSON.stringify({
+    breaking: CHANGES.filter(function (x) { return x.severity === "breaking"; }).map(shape),
+    non_breaking: CHANGES.filter(function (x) { return x.severity !== "breaking"; }).map(shape),
+    summary: {
+      breaking: c.breaking,
+      non_breaking: c.nonBreaking,
+      total: c.total,
+      by_type: byType
+    }
+  }, null, 2);
+}
+
+function copyReport() {
+  var text = reportJson();
+  function done() { log("JSON report copied to clipboard (" + text.length + " chars)", "ok"); }
+  function fallback() {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      done();
+    } catch (err) {
+      log("copy failed — run the CLI with --format json instead", "err");
+    }
+    document.body.removeChild(ta);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, fallback);
+  } else {
+    fallback();
+  }
+}
+
+function renderAll() {
+  renderEndpoints();
+  renderChanges();
+  renderDetail();
+}
+
+/* ---------------- wiring ---------------- */
+
+Array.prototype.forEach.call(
+  document.querySelectorAll(".seg button"),
+  function (btn) {
+    btn.addEventListener("click", function () {
+      state.severity = btn.getAttribute("data-filter");
+      syncSeverityButtons();
+      renderChanges();
+    });
+  }
+);
+
+$("search").addEventListener("input", function (event) {
+  state.query = event.target.value;
+  renderChanges();
+});
+
+$("methodFilter").addEventListener("change", function (event) {
+  state.method = event.target.value;
+  renderChanges();
+});
+
+$("sortBy").addEventListener("change", function (event) {
+  state.sort = event.target.value;
+  renderChanges();
+});
+
+$("clearBtn").addEventListener("click", function () {
+  clearFilters();
+  log("filters cleared");
+});
+
+$("rerunBtn").addEventListener("click", function () {
+  runLog();
+  drawSeverityChart();
+  renderTypeBars();
+});
+
+$("copyBtn").addEventListener("click", copyReport);
+
+document.addEventListener("keydown", function (event) {
+  var tag = (event.target && event.target.tagName) || "";
+  var typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  if (event.key === "/" && !typing) {
+    event.preventDefault();
+    $("search").focus();
+  } else if (event.key === "Escape" && typing) {
+    clearFilters();
+    $("search").blur();
+    log("filters cleared (esc)");
+  }
+});
+
+var resizeTimer = null;
+window.addEventListener("resize", function () {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(drawSeverityChart, 120);
+});
+
+/* ---------------- boot ---------------- */
+
+renderStats();
+renderAll();
+renderTypeBars();
+drawSeverityChart();
+runLog();
+</script>
+</body>
+</html>
