@@ -378,3 +378,8 @@ API key or extra packages needed:
 
 `POST /api/compare` includes an `ml` section; `POST /api/ml/risk`
 with `{"old": ..., "new": ...}` returns only the ML analysis.
+
+
+## Production readiness
+
+Live-wired MVP: `python3 app.py` serves the dashboard, `/health`, and JSON APIs; Docker and CI are included. Enterprise production still requires external setup: YAML/external refs, auth/SSO, persistent storage and CI artifact publishing need external setup. Add authentication, a managed database, secrets management, observability and backups before handling real customer data.
