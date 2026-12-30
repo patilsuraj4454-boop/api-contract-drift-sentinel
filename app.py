@@ -20,7 +20,7 @@ class Base(BaseHTTPRequestHandler):
         p=ROOT/"dashboard.html"; b=p.read_bytes(); self.send_response(200)
         self.send_header("Content-Type","text/html; charset=utf-8"); self.send_header("Content-Length",str(len(b))); self.end_headers(); self.wfile.write(b)
 
-from contract_drift import compare, gen_tests
+from contract_drift import compare, gen_tests, ml_analyse
 def spec(v):
     if isinstance(v,str): return json.loads(v)
     if isinstance(v,dict): return v
@@ -37,7 +37,11 @@ class Handler(Base):
             data=self.body()
             if self.path=="/api/compare":
                 old=spec(data.get("old",data.get("old_spec"))); new=spec(data.get("new",data.get("new_spec")))
-                return self.send_json(compare(old,new))
+                result=compare(old,new); result["ml"]=ml_analyse(old,new,result)
+                return self.send_json(result)
+            if self.path=="/api/ml/risk":
+                old=spec(data.get("old",data.get("old_spec"))); new=spec(data.get("new",data.get("new_spec")))
+                return self.send_json(ml_analyse(old,new,compare(old,new)))
             if self.path=="/api/tests":
                 return self.send_json({"tests":gen_tests(spec(data.get("spec",data.get("new"))))})
             return self.send_json({"error":"not found"},404)

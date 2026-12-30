@@ -365,3 +365,16 @@ request and bump the API version, so the break is explicit in review.
   field types match the schema).
 - Generated HTML report output (the dashboard, populated from a live
   diff) for publishing as a CI artifact.
+
+## Local ML
+
+Standard-library models trained in-process on bundled examples — no
+API key or extra packages needed:
+
+- **TF-IDF cosine similarity** over endpoint descriptions detects
+  semantic drift and likely endpoint renames.
+- **Logistic regression** (gradient descent) scores each change with
+  a breaking-risk probability and band (low / medium / high).
+
+`POST /api/compare` includes an `ml` section; `POST /api/ml/risk`
+with `{"old": ..., "new": ...}` returns only the ML analysis.
