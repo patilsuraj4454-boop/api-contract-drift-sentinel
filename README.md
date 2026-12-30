@@ -5,6 +5,29 @@ as **breaking** or **non-breaking** for existing clients, prints a JSON or
 human-readable report, and can generate regression tests for the new spec.
 Standard library only — no dependencies to install.
 
+
+## Quickstart
+
+```bash
+git clone <repo-url> && cd api-contract-drift-sentinel
+python3 app.py            # dashboard + API on http://localhost:8000
+```
+
+No dependencies (Python 3.10+ standard library only). Set `PORT` to change the port.
+
+```bash
+curl localhost:8000/api/health
+curl localhost:8000/api/sample > sample.json
+# Compare two OpenAPI specs (objects, or JSON strings):
+curl -X POST localhost:8000/api/compare -H 'Content-Type: application/json' \
+  -d '{"old": {...old spec...}, "new": {...new spec...}}'
+# Generate regression tests for a spec:
+curl -X POST localhost:8000/api/tests -H 'Content-Type: application/json' -d '{"spec": {...}}'
+```
+
+Docker: `docker build -t api-contract-drift . && docker run -p 8000:8000 api-contract-drift`
+
+Tests: `python3 -m unittest discover -s tests -v`
 ## The problem
 
 An API's OpenAPI document is a contract. When it changes — an endpoint is
